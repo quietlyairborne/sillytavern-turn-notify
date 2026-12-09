@@ -1,0 +1,12 @@
+{
+    "display_name": "Turn Notify",
+    "loading_order": 50,
+    "requires": [],
+    "optional": [],
+    "dependencies": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "",
+    "version": "1.0.0",
+    "homePage": ""
+}

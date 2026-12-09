@@ -1,0 +1,72 @@
+<div id="turn_notify_settings" class="turn-notify-settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>Turn Notify</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <div id="turn_notify_status_banner" class="turn-notify-status turn-notify-status--neutral" role="status" aria-live="polite">
+                <i id="turn_notify_status_icon" class="fa-solid fa-bell" aria-hidden="true"></i>
+                <div class="turn-notify-status-text">
+                    <div id="turn_notify_status_title" class="turn-notify-status-title">Checking notification support...</div>
+                    <div id="turn_notify_status_detail" class="turn-notify-status-detail"></div>
+                </div>
+            </div>
+
+            <label class="checkbox_label" for="turn_notify_enabled">
+                <input id="turn_notify_enabled" type="checkbox" />
+                <span>Enable browser notifications when a turn finishes</span>
+            </label>
+
+            <div class="turn-notify-field">
+                <label for="turn_notify_privacy_mode">Privacy level</label>
+                <select id="turn_notify_privacy_mode" class="text_pole">
+                    <option value="discreet">Discreet (generic prompt only)</option>
+                    <option value="character">Character name only</option>
+                    <option value="preview">Character name + message preview</option>
+                </select>
+            </div>
+
+            <div class="turn-notify-field">
+                <label for="turn_notify_custom_message">Notification prompt text</label>
+                <input
+                    id="turn_notify_custom_message"
+                    type="text"
+                    class="text_pole"
+                    maxlength="140"
+                    placeholder="Model finished a turn"
+                />
+                <small id="turn_notify_preview_hint" class="turn-notify-hint"></small>
+            </div>
+
+            <div class="turn-notify-field">
+                <label for="turn_notify_trigger_mode">Notify when</label>
+                <select id="turn_notify_trigger_mode" class="text_pole">
+                    <option value="hidden_only">Tab is hidden only (default)</option>
+                    <option value="hidden_or_unfocused">Tab is hidden or window is unfocused</option>
+                </select>
+            </div>
+
+            <label class="checkbox_label" for="turn_notify_auto_dismiss">
+                <input id="turn_notify_auto_dismiss" type="checkbox" />
+                <span>Auto-dismiss notifications when returning to SillyTavern</span>
+            </label>
+
+            <label class="checkbox_label" for="turn_notify_silent">
+                <input id="turn_notify_silent" type="checkbox" />
+                <span>Silent notification (suppress OS notification sound)</span>
+            </label>
+
+            <div class="turn-notify-actions">
+                <button id="turn_notify_request_btn" type="button" class="menu_button interactable">
+                    <i class="fa-solid fa-bell" aria-hidden="true"></i>
+                    <span>Enable Browser Notifications</span>
+                </button>
+                <button id="turn_notify_test_btn" type="button" class="menu_button interactable">
+                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                    <span>Send Test Notification</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
