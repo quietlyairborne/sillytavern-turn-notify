@@ -5,6 +5,7 @@
 
 export const MODULE_NAME = 'turn_notify';
 export const NOTIFICATION_TAG = 'st-turn-notify';
+const TEST_NOTIFICATION_TAG = `${NOTIFICATION_TAG}-test`;
 export const DEFAULT_CUSTOM_MESSAGE = 'Model finished a turn';
 export const MAX_PREVIEW_LENGTH = 120;
 export const DEFAULT_ICON_PATH = '/favicon.ico';
@@ -191,7 +192,8 @@ export function formatNotificationPayload(settings, message = null, meta = {}) {
     const options = {
         body,
         icon: meta.icon || DEFAULT_ICON_PATH,
-        tag: NOTIFICATION_TAG,
+        // A delayed test must not replace a real reply that arrived in the meantime.
+        tag: meta.isTest ? TEST_NOTIFICATION_TAG : NOTIFICATION_TAG,
         renotify: true,
         silent: Boolean(normalized.silent),
         data: {
@@ -367,6 +369,24 @@ export class TurnNotifier {
     }
 
     /**
+     * Apply the same away rules to completed turns and delayed tests.
+     * @param {ReturnType<typeof normalizeSettings>} settings
+     * @param {{ name?: string, mes?: string } | null} message
+     * @param {{ url?: string, isTest?: boolean }} meta
+     * @param {Document} [doc]
+     */
+    async notifyIfAway(settings, message, meta, doc = globalThis.document) {
+        if (!settings.enabled) {
+            return { delivered: false, reason: 'disabled' };
+        }
+        if (!isUserAway(settings.triggerMode, doc)) {
+            return { delivered: false, reason: isUserActive(doc) ? 'active' : 'visible_unfocused' };
+        }
+
+        return this.notify(formatNotificationPayload(settings, message, meta));
+    }
+
+    /**
      * Dispatch a notification using the scoped Service Worker when active,
      * falling back automatically to the Window Notification API.
      *
@@ -420,9 +440,14 @@ export class TurnNotifier {
         }
     }
 
-    /**
-     * Dismiss any active notifications created by this extension.
-     */
+    /** Leaving fullscreen can uncover this tab without returning focus to it. */
+    async dismissOnReturn(settings, doc = globalThis.document) {
+        if (settings.autoDismiss && isUserActive(doc)) {
+            await this.dismissAll();
+        }
+    }
+
+    /** Dismiss any active notifications created by this extension. */
     async dismissAll() {
         for (const instance of Array.from(this.#activeWindowNotifications)) {
             try {
@@ -435,9 +460,11 @@ export class TurnNotifier {
 
         if (this.#swRegistration && typeof this.#swRegistration.getNotifications === 'function') {
             try {
-                const notifications = await this.#swRegistration.getNotifications({ tag: NOTIFICATION_TAG });
+                const notifications = await this.#swRegistration.getNotifications();
                 for (const notification of notifications) {
-                    notification.close?.();
+                    if (notification.tag === NOTIFICATION_TAG || notification.tag === TEST_NOTIFICATION_TAG) {
+                        notification.close?.();
+                    }
                 }
             } catch {
                 // Ignore browser-specific getNotifications restrictions.

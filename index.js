@@ -10,12 +10,12 @@ import {
     MODULE_NAME,
     DEFAULT_CUSTOM_MESSAGE,
     normalizeSettings,
-    isUserAway,
     formatNotificationPayload,
     TurnNotifier,
 } from './notifier.js';
 
 let initialized = false;
+const AWAY_TEST_DELAY_MS = 10_000;
 
 /**
  * Derive the extension folder path relative to `/scripts/extensions/` from
@@ -117,12 +117,15 @@ function renderStatusBanner(root, notifier) {
     const detailEl = root.querySelector('#turn_notify_status_detail');
     const requestBtn = root.querySelector('#turn_notify_request_btn');
     const testBtn = root.querySelector('#turn_notify_test_btn');
+    const awayTestBtn = root.querySelector('#turn_notify_away_test_btn');
 
     if (!banner || !icon || !titleEl || !detailEl || !requestBtn || !testBtn) {
         return;
     }
 
     const status = notifier.getStatus();
+    testBtn.disabled = !status.canNotify;
+    if (awayTestBtn) awayTestBtn.disabled = !status.canNotify;
     banner.classList.remove(
         'turn-notify-status--neutral',
         'turn-notify-status--ok',
@@ -134,10 +137,9 @@ function renderStatusBanner(root, notifier) {
         const modeLabel = status.deliveryMode === 'service_worker' ? 'Service Worker' : 'Browser API';
         banner.classList.add('turn-notify-status--ok');
         icon.className = 'fa-solid fa-circle-check';
-        titleEl.textContent = `Notifications active (${modeLabel})`;
-        detailEl.textContent = 'You will be notified when the model finishes a turn while you are away.';
+        titleEl.textContent = `Notifications allowed (${modeLabel})`;
+        detailEl.textContent = 'Do Not Disturb can hide banners during fullscreen video.';
         requestBtn.hidden = true;
-        testBtn.disabled = false;
     } else if (status.state === 'default') {
         banner.classList.add('turn-notify-status--warn');
         icon.className = 'fa-solid fa-bell';
@@ -145,29 +147,65 @@ function renderStatusBanner(root, notifier) {
         detailEl.textContent = 'Click "Enable Browser Notifications" below to allow alerts.';
         requestBtn.hidden = false;
         requestBtn.disabled = false;
-        testBtn.disabled = true;
     } else if (status.state === 'denied') {
         banner.classList.add('turn-notify-status--error');
         icon.className = 'fa-solid fa-bell-slash';
         titleEl.textContent = 'Notifications blocked in browser settings';
         detailEl.textContent = 'Allow notifications for this site in your browser address bar or site settings, then return to this tab.';
         requestBtn.hidden = true;
-        testBtn.disabled = true;
     } else if (status.state === 'insecure') {
         banner.classList.add('turn-notify-status--error');
         icon.className = 'fa-solid fa-lock-open';
         titleEl.textContent = 'Requires HTTPS or localhost';
         detailEl.textContent = 'Browsers block notifications on plain HTTP LAN addresses. Use localhost, 127.0.0.1, or HTTPS.';
         requestBtn.hidden = true;
-        testBtn.disabled = true;
     } else {
         banner.classList.add('turn-notify-status--error');
         icon.className = 'fa-solid fa-triangle-exclamation';
         titleEl.textContent = 'Browser notifications unsupported';
         detailEl.textContent = 'This browser does not expose the Notifications API (for example, regular iOS Safari tabs).';
         requestBtn.hidden = true;
-        testBtn.disabled = true;
     }
+}
+
+/** Test the real away rules after the user has time to switch tabs or enter fullscreen. */
+function bindAwayTest(root, notifier) {
+    const button = root.querySelector('#turn_notify_away_test_btn');
+    const hint = root.querySelector('#turn_notify_away_test_result');
+    if (!button || !hint) return;
+
+    const idleLabel = button.textContent;
+    let timer = null;
+    button.addEventListener('click', () => {
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+            button.textContent = idleLabel;
+            hint.textContent = 'Test canceled.';
+            return;
+        }
+
+        button.textContent = 'Cancel test';
+        hint.textContent = 'Switch to your video now. The test will use your “Notify when” setting in 10 seconds.';
+        timer = setTimeout(async () => {
+            timer = null;
+            button.textContent = idleLabel;
+            const settings = getSettings(SillyTavern.getContext());
+            // Never include chat content in a test scheduled for another screen.
+            const result = await notifier.notifyIfAway(settings, null, { isTest: true, url: window.location.href });
+            if (result.delivered) {
+                hint.textContent = 'Test sent to the browser. No banner? Check fullscreen Do Not Disturb and browser banners in system settings.';
+            } else if (result.reason === 'visible_unfocused') {
+                hint.textContent = 'Test skipped. SillyTavern was still visible. Choose “Tab is hidden or window is unfocused” for separate windows.';
+            } else if (result.reason === 'active') {
+                hint.textContent = 'Test skipped. SillyTavern was still in focus.';
+            } else if (result.reason === 'disabled') {
+                hint.textContent = 'Test skipped. Turn Notify is disabled.';
+            } else {
+                hint.textContent = 'The browser could not send the test. Check notification permissions.';
+            }
+        }, AWAY_TEST_DELAY_MS);
+    });
 }
 
 /**
@@ -298,6 +336,7 @@ async function mountSettingsUI(context, notifier) {
         });
         await notifier.notify(payload);
     });
+    bindAwayTest(root, notifier);
 
     // React live when user changes site notification permission from browser UI.
     if (navigator.permissions && typeof navigator.permissions.query === 'function') {
@@ -392,18 +431,7 @@ async function init() {
         }
 
         const settings = getSettings(liveContext);
-        if (!settings.enabled) {
-            return;
-        }
-
-        if (!isUserAway(settings.triggerMode, document)) {
-            return;
-        }
-
-        const payload = formatNotificationPayload(settings, message, {
-            url: window.location.href,
-        });
-        await notifier.notify(payload);
+        await notifier.notifyIfAway(settings, message, { url: window.location.href });
     });
 
     // Auto-dismiss notifications and refresh permission badge when returning to page.
@@ -412,10 +440,7 @@ async function init() {
             renderStatusBanner(settingsRoot, notifier);
         }
 
-        const settings = getSettings(SillyTavern.getContext());
-        if (settings.autoDismiss && !isUserAway(settings.triggerMode, document)) {
-            notifier.dismissAll();
-        }
+        notifier.dismissOnReturn(getSettings(SillyTavern.getContext()));
     };
 
     document.addEventListener('visibilitychange', onPageReturn);

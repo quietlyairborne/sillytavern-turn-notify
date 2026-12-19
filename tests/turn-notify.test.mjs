@@ -246,6 +246,41 @@ describe('Settings, Away Detection, Sanitizer, and Payload Formatter', () => {
 });
 
 describe('TurnNotifier', () => {
+    it('applies the same away settings to completed turns and delayed tests', async () => {
+        const shown = [];
+        const notifier = new TurnNotifier({ swUrl: 'https://example.com/sw.js' });
+        notifier.notify = async payload => {
+            shown.push(payload);
+            return { delivered: true, via: 'service_worker' };
+        };
+        const settings = { ...DEFAULT_SETTINGS, privacyMode: 'preview', silent: true };
+        const tab = { hidden: false, hasFocus: () => true };
+        const test = () => notifier.notifyIfAway(settings, null, { isTest: true }, tab);
+        const reply = () => notifier.notifyIfAway(settings, ASSISTANT_MSG, {}, tab);
+
+        assert.equal((await test()).reason, 'active');
+        tab.hasFocus = () => false;
+        assert.equal((await reply()).reason, 'visible_unfocused');
+        assert.equal((await test()).reason, 'visible_unfocused');
+        assert.equal(shown.length, 0);
+
+        tab.hidden = true;
+        assert.equal((await test()).delivered, true);
+        assert.equal(shown[0].title, 'SillyTavern');
+        assert.equal(shown[0].options.body, `${DEFAULT_CUSTOM_MESSAGE} (Test)`);
+        assert.equal(shown[0].options.silent, true);
+
+        tab.hidden = false;
+        settings.triggerMode = 'hidden_or_unfocused';
+        assert.equal((await reply()).delivered, true);
+        assert.equal(shown[1].options.body, ASSISTANT_MSG.mes);
+
+        settings.enabled = false;
+        assert.equal((await test()).reason, 'disabled');
+        assert.equal((await reply()).reason, 'disabled');
+        assert.equal(shown.length, 2);
+    });
+
     it('reports unsupported and insecure states accurately', () => {
         const unsupported = new TurnNotifier({
             swUrl: 'https://example.com/sw.js',
@@ -265,17 +300,31 @@ describe('TurnNotifier', () => {
         assert.equal(insecure.getStatus().canNotify, false);
     });
 
-    it('delivers via scoped Service Worker and auto-dismisses tagged SW notifications', async () => {
+    it('checks permission again when a delayed test runs in the background', async () => {
+        class FakeNotification {
+            static permission = 'granted';
+        }
+        const notifier = new TurnNotifier({
+            swUrl: 'https://example.com/sw.js',
+            env: { window: { isSecureContext: true }, Notification: FakeNotification },
+        });
+        assert.equal(notifier.getStatus().canNotify, true);
+        FakeNotification.permission = 'denied';
+        const result = await notifier.notifyIfAway(DEFAULT_SETTINGS, null, { isTest: true }, { hidden: true });
+        assert.deepEqual(result, { delivered: false, reason: 'denied' });
+    });
+
+    it('keeps real and test alerts until SillyTavern is visible and focused after fullscreen', async () => {
         const shown = [];
-        let closedCount = 0;
+        const closed = [];
         const fakeReg = {
             active: { state: 'activated' },
             async showNotification(title, options) {
                 shown.push({ title, options });
             },
-            async getNotifications(filter) {
-                assert.equal(filter.tag, NOTIFICATION_TAG);
-                return [{ close: () => { closedCount += 1; } }];
+            async getNotifications() {
+                const tags = [...shown.map(n => n.options.tag), 'unrelated'];
+                return tags.map(tag => ({ tag, close: () => closed.push(tag) }));
             },
         };
 
@@ -306,8 +355,25 @@ describe('TurnNotifier', () => {
         assert.equal(shown[0].title, 'SillyTavern');
         assert.equal(shown[0].options.body, 'Model finished a turn');
 
-        await notifier.dismissAll();
-        assert.equal(closedCount, 1);
+        const tab = { hidden: true, hasFocus: () => false };
+        await notifier.notifyIfAway(DEFAULT_SETTINGS, null, { isTest: true }, tab);
+        assert.equal(shown.length, 2);
+        const testTag = shown[1].options.tag;
+        assert.notEqual(testTag, NOTIFICATION_TAG);
+
+        await notifier.dismissOnReturn(DEFAULT_SETTINGS, { hidden: true, hasFocus: () => true });
+        assert.deepEqual(closed, []);
+
+        // Exiting fullscreen in a different window can uncover the tab before focus returns.
+        tab.hidden = false;
+        await notifier.dismissOnReturn(DEFAULT_SETTINGS, tab);
+        assert.deepEqual(closed, []);
+
+        tab.hasFocus = () => true;
+        await notifier.dismissOnReturn({ ...DEFAULT_SETTINGS, autoDismiss: false }, tab);
+        assert.deepEqual(closed, []);
+        await notifier.dismissOnReturn(DEFAULT_SETTINGS, tab);
+        assert.deepEqual(closed, [NOTIFICATION_TAG, testTag]);
     });
 
     it('falls back to Window Notification API, focuses window on click, and closes on dismissAll', async () => {
@@ -485,6 +551,8 @@ describe('Manifest & Settings Template integrity', () => {
             'turn_notify_silent',
             'turn_notify_request_btn',
             'turn_notify_test_btn',
+            'turn_notify_away_test_btn',
+            'turn_notify_away_test_result',
         ];
 
         for (const id of expectedIds) {

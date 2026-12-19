@@ -33,10 +33,21 @@ Reload SillyTavern, open **Extensions → Turn Notify**, and click **Enable Brow
 | **Privacy level** | `Discreet` | `Discreet`, `Character name only`, or `Character name + message preview`. |
 | **Notification prompt text** | `Model finished a turn` | Body text used in Discreet and Character modes (and fallback for empty previews). |
 | **Notify when** | `Tab is hidden only` | `Tab is hidden only` or `Tab is hidden or window is unfocused`. |
-| **Auto-dismiss on return** | `On` | Closes active Turn Notify alerts when you return to the SillyTavern tab. |
+| **Auto-dismiss on return** | `On` | Closes active alerts when the SillyTavern tab is visible and focused. Uncovering its window alone keeps alerts available. |
 | **Silent notification** | `Off` | Passes `silent: true` to suppress OS notification sound. |
 
 > **Deliberate exclusion:** Impersonate generations (`type === 'impersonate'`) are intentionally excluded so notifications only fire for assistant chat replies.
+
+## Missing banners during fullscreen video
+
+Choose **Test in 10s**, switch to YouTube and enter fullscreen. The test checks **Notify when** at the end of the delay and omits character names and chat text. The instant **Send Test Notification** button skips the away check.
+
+- **Test skipped** means Turn Notify didn't send the alert. With separate windows or monitors, SillyTavern can remain visible while you watch a video. Choose **Tab is hidden or window is unfocused** in that case.
+- **Test sent to the browser** means the browser accepted the request. The operating system decides whether to show a banner. On Windows 11, press **Win + N** before returning to SillyTavern to check Notification Center while the alert is still there.
+
+For banners over fullscreen video on Windows 11, open **Settings → System → Notifications → Turn on do not disturb automatically**. Uncheck **When using an app in full-screen mode**. This affects all apps. Under your browser's notification settings, also check **Show notification banners**. The [fullscreen rule can hide even priority banners](https://learn.microsoft.com/en-us/windows/configuration/windows-backup/catalog), so adding the browser to the priority list alone may have no effect.
+
+If you prefer to keep [Windows Do Not Disturb](https://support.microsoft.com/en-us/windows/experience/notifications-and-do-not-disturb-in-windows) enabled, SillyTavern's **Message Sound** and **Background Sound Only** can play a separate audio cue from the tab.
 
 ## Browser Support & Requirements
 
